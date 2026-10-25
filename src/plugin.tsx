@@ -2,9 +2,17 @@
 //
 // `opens` makes Deck hand this plugin every .pdf it is asked to open, each in a tab of its own
 // showing `PaneView` with the file. The default export is the PDF tab from the + picker.
+import { lazy, Suspense } from "react";
 import Home from "./Home";
-import { Viewer } from "./Viewer";
-import { stopWorker } from "./pdfjs";
+
+// The viewer brings PDF.js, most of this 5MB bundle. Imported on the first PDF opened rather than
+// with the plugin, so Deck does not run it at every start: a plugin is one file, but esbuild still
+// defers a module reached only through import() until that import runs.
+let pdf: typeof import("./pdfjs") | undefined;
+const Viewer = lazy(() => import("./Viewer").then(async (m) => {
+  pdf = await import("./pdfjs");
+  return { default: m.Viewer };
+}));
 
 export default Home;
 
@@ -12,7 +20,7 @@ export const opens = [".pdf"];
 
 /** A PDF in a pane; without one (picked from "open as pane"), the same page as the PDF tab. */
 export function PaneView({ file }: { file?: string }) {
-  return file ? <Viewer key={file} file={file} /> : <Home />;
+  return file ? <Suspense fallback={null}><Viewer key={file} file={file} /></Suspense> : <Home />;
 }
 
 // Defaults only; a rebinding in Settings > Keybindings wins. They hold while a PDF pane has focus.
@@ -29,4 +37,4 @@ export const keybindings = () => [
   { id: "redo", title: "Redo", defaultChord: "ctrl+y" },
 ];
 
-export function dispose() { stopWorker(); }
+export function dispose() { pdf?.stopWorker(); }
