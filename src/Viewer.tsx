@@ -1,8 +1,8 @@
 // One PDF in a pane: PDF.js's own viewer (text selection, links, forms), with a toolbar for pages,
 // zoom and find, and a thumbnails sidebar.
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, FileWarning, FolderOpen, Minus, PanelLeft, Plus, Save, Search } from "lucide-react";
-import { fsReadBytes, fsWriteBytes, pickAnyFile, pickSavePath } from "deck-plugin-sdk/bridge";
+import { ChevronDown, ChevronLeft, ChevronRight, FileWarning, FolderOpen, Maximize2, Minimize2, Minus, PanelLeft, Plus, Save, Search } from "lucide-react";
+import { fsReadBytes, fsWriteBytes, isFullscreen, pickAnyFile, pickSavePath, toggleFullscreen } from "deck-plugin-sdk/bridge";
 import { openFile } from "deck-plugin-sdk/terminals";
 import { ContextMenu, onKeys, useScope, type MenuEntry } from "deck-plugin-sdk/ui";
 import "./viewerlib";
@@ -40,7 +40,13 @@ type Doc = Awaited<ReturnType<typeof loadDocument>["promise"]>;
 
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 
+type View = { scale: number; top: number; left: number };
+/** Where each file was scrolled and zoomed, so a tab shown again (its pane was unmounted while
+ *  hidden) opens where it was left. Memory only: a fresh start opens at the top. */
+const views = new Map<string, View>();
+
 export function Viewer({ file }: { file: string }) {
+  const root = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const viewerEl = useRef<HTMLDivElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
@@ -76,12 +82,32 @@ export function Viewer({ file }: { file: string }) {
   const [tick, setTick] = useState(0);
   const [reloads, setReloads] = useState(0);
   // Where the view was, to come back to after a save reloads the pages.
-  const keepView = useRef<{ scale: number; top: number; left: number } | null>(null);
+  const keepView = useRef<View | null>(null);
+  const [full, setFull] = useState(false);
 
   const fonts = useFonts();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[]; alignRight: boolean; up?: boolean } | null>(null);
 
   useScope("plugin:pdf");
+
+  // Full screen: the viewer covers Deck's window and the window goes full screen. (An element's
+  // own requestFullscreen is refused in Deck's webview.) Esc leaves it, and so does the tab going
+  // away; the window is put back only if it was not full screen already.
+  const madeFull = useRef(false);
+  const leaveFull = useRef(() => {});
+  leaveFull.current = () => {
+    setFull(false);
+    if (madeFull.current) void toggleFullscreen().catch((e) => console.warn("[pdf] leaving full screen failed", e));
+    madeFull.current = false;
+  };
+  useEffect(() => {
+    if (!full) return;
+    const w = root.current?.ownerDocument.defaultView ?? window;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); leaveFull.current(); } };
+    w.addEventListener("keydown", key, true);
+    return () => w.removeEventListener("keydown", key, true);
+  }, [full]);
+  useEffect(() => () => { if (madeFull.current) leaveFull.current(); }, []);
 
   // The viewer and its document, for this file. Everything PDF.js made is let go on the way out:
   // a pane is unmounted when its tab is not showing, and a reload remounts it.
@@ -103,12 +129,18 @@ export function Viewer({ file }: { file: string }) {
     linkService.setViewer(v);
     viewer.current = v;
     bus.current = eventBus;
+    // The view is recorded only once it is placed, so the first draw at the top cannot overwrite it.
+    let placed = false;
     eventBus.on("pagesinit", () => {
-      const kept = keepView.current;
+      const kept = keepView.current ?? views.get(file);
       keepView.current = null;
-      if (!kept) { v.currentScaleValue = "page-width"; return; }
+      if (!kept) { v.currentScaleValue = "page-width"; placed = true; return; }
       v.currentScale = kept.scale;
-      requestAnimationFrame(() => { container.current?.scrollTo(kept.left, kept.top); });
+      requestAnimationFrame(() => { container.current?.scrollTo(kept.left, kept.top); placed = true; });
+    });
+    eventBus.on("updateviewarea", () => {
+      const c = container.current;
+      if (placed && !gone && c) views.set(file, { scale: v.currentScale, top: c.scrollTop, left: c.scrollLeft });
     });
     eventBus.on("pagechanging", (e: { pageNumber: number }) => { setPage(e.pageNumber); setPageText(String(e.pageNumber)); });
     eventBus.on("scalechanging", (e: { scale: number }) => setScale(e.scale));
@@ -329,13 +361,24 @@ export function Viewer({ file }: { file: string }) {
     setMenu({ x: alignRight ? b.right : b.left, y: up ? b.top - 4 : b.bottom + 4, items, alignRight, up });
   };
   const current = editing !== null ? edits[editing] : undefined;
+  const toggleFull = async () => {
+    if (full) return leaveFull.current();
+    setFull(true);
+    if (!(await isFullscreen().catch(() => true))) {
+      madeFull.current = true;
+      await toggleFullscreen().catch((e) => console.warn("[pdf] full screen failed", e));
+    }
+  };
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={root} className={"flex min-h-0 flex-col bg-[var(--bg-app)] " + (full ? "fixed inset-0 z-[9999]" : "h-full")}>
       <div className="pdf-bar">
         <div className="flex items-center">
           <button className="pdf-tool" title="Pages" onClick={() => setThumbs((t) => !t)} data-on={thumbs || undefined}><PanelLeft size={16} /></button>
         </div>
         <div className="flex items-center justify-end gap-2">
+          <button className="pdf-tool" title={full ? "Exit full screen" : "Full screen"} onClick={() => void toggleFull()}>
+            {full ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
           <div className="pdf-find">
             <Search size={13} className="text-text-muted" />
             <input ref={findInput} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find (Ctrl+F)"
