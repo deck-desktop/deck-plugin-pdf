@@ -267,3 +267,7 @@
 .pdf-save[data-idle] button + button {
   border-left-color: var(--border-subtle);
 }
+
+/* Full screen: the viewer's own z-index counts only inside the layers around its pane, which the
+   footer and title bar sit above; so every element holding it is raised while it is full screen. */
+*:has(.pdf-full) { z-index: 2147483646 !important; }

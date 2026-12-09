@@ -370,7 +370,7 @@ export function Viewer({ file }: { file: string }) {
     }
   };
   return (
-    <div ref={root} className={"flex min-h-0 flex-col bg-[var(--bg-app)] " + (full ? "fixed inset-0 z-[9999]" : "h-full")}>
+    <div ref={root} className={"flex min-h-0 flex-col bg-[var(--bg-app)] " + (full ? "pdf-full fixed inset-0 z-[9999]" : "h-full")}>
       <div className="pdf-bar">
         <div className="flex items-center">
           <button className="pdf-tool" title="Pages" onClick={() => setThumbs((t) => !t)} data-on={thumbs || undefined}><PanelLeft size={16} /></button>
