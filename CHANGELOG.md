@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (2026-12-12)
+
+- A PDF opens where it was left.
+- A Full screen button, which covers the title bar and footer too.
+
 ## 0.2.2 (2026-10-30)
 
 - A licence, this changelog, a README rewritten with a screenshot, and the permissions it uses
