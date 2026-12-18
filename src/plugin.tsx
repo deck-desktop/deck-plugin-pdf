@@ -38,3 +38,6 @@ export const keybindings = () => [
 ];
 
 export function dispose() { pdf?.stopWorker(); }
+
+// Its tab on Deck's phone app: the PDFs opened lately or in Downloads, read on the phone (mobile/Mobile.tsx).
+export { Mobile } from "./mobile/Mobile";

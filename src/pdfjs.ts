@@ -57,8 +57,11 @@ let workerUrl = "";
 
 /** The one worker every document uses, started on first need. */
 function ensureWorker() {
-  if (worker) return;
+  if (worker || workerUrl) return;
   workerUrl = URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" }));
+  // Deck's phone app runs this in a frame with no origin, where a module worker cannot start: PDF.js is given the
+  // worker's code to import instead, and runs it on the page (its "fake worker"), which a phone's one PDF can afford.
+  if ((window as unknown as { __deck?: { mobile?: unknown } }).__deck?.mobile) { pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl; return; }
   worker = new Worker(workerUrl, { type: "module" });
   pdfjsLib.GlobalWorkerOptions.workerPort = worker;
 }
